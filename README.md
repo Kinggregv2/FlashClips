@@ -1,3 +1,3 @@
 Clips kills and totem pops
 
-Requires Java 25, Flashback 0.43+ and Fabric API
+Requires Java 25, and Fabric API

@@ -12,9 +12,16 @@ tasks.withType(JavaCompile).configureEach {
     it.options.encoding = 'UTF-8'
 }
 
+repositories {
+    exclusiveContent {
+        forRepository { maven { name = 'Modrinth'; url = 'https://api.modrinth.com/maven' } }
+        filter { includeGroup 'maven.modrinth' }
+    }
+}
+
 dependencies {
     // FFmpeg (bytedeco/javacpp) is loaded at runtime from the Flashback jar in the mods folder.
-    compileOnly files('../libs/Flashback-0.43.6-for-MC26.3.jar')
+    compileOnly("maven.modrinth:flashback:${project.flashback_version}") { transitive = false }
 }
 
 jar {

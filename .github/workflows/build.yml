@@ -1,0 +1,26 @@
+name: build
+
+on: [push, pull_request, workflow_dispatch]
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: 25
+          cache: gradle
+      - name: Dependency lookup (temporary)
+        run: |
+          curl -fsS 'https://api.modrinth.com/v2/project/flashback/version?game_versions=%5B%2226.3%22%5D' | jq -r '.[] | "\(.id) \(.version_number) \(.loaders|join(",")) \(.files[0].filename)"' || true
+          curl -fsS https://maven.terraformersmc.com/releases/com/terraformersmc/modmenu/maven-metadata.xml | tail -15 || true
+          curl -fsS https://maven.shedaniel.me/me/shedaniel/cloth/cloth-config-fabric/maven-metadata.xml | tail -15 || true
+      - run: ./gradlew build
+      - uses: actions/upload-artifact@v5
+        with:
+          name: clips
+          path: |
+            build/libs/*.jar
+            editor/build/libs/*.jar

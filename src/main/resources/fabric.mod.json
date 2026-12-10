@@ -9,7 +9,7 @@
     "sources": "https://github.com/Kinggregv2/FlashClips",
     "issues": "https://github.com/Kinggregv2/FlashClips/issues"
   },
-  "license": "MIT",
+  "license": "GPL-3.0-or-later",
   "icon": "assets/clips/icon.png",
   "environment": "client",
   "entrypoints": {

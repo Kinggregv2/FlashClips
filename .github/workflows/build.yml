@@ -14,9 +14,9 @@ jobs:
           cache: gradle
       - name: Dependency lookup (temporary)
         run: |
-          curl -fsS 'https://api.modrinth.com/v2/project/flashback/version?game_versions=%5B%2226.3%22%5D' | jq -r '.[] | "\(.id) \(.version_number) \(.loaders|join(",")) \(.files[0].filename)"' || true
-          curl -fsS https://maven.terraformersmc.com/releases/com/terraformersmc/modmenu/maven-metadata.xml | tail -15 || true
-          curl -fsS https://maven.shedaniel.me/me/shedaniel/cloth/cloth-config-fabric/maven-metadata.xml | tail -15 || true
+          curl -fsS https://maven.terraformersmc.com/releases/com/terraformersmc/modmenu/maven-metadata.xml | grep -F '21.0.0' || true
+          curl -fsS https://maven.shedaniel.me/me/shedaniel/cloth/cloth-config-fabric/maven-metadata.xml | grep -F '26.3.' || true
+          for p in modmenu cloth-config; do curl -fsS "https://api.modrinth.com/v2/project/$p/version?game_versions=%5B%2226.3%22%5D" | jq -r '.[] | "\(.id) \(.version_number) \(.loaders|join(",")) \(.files[0].filename)"' || true; done
       - run: ./gradlew build
       - uses: actions/upload-artifact@v5
         with:

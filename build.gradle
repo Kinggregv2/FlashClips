@@ -11,6 +11,12 @@ base {
 
 repositories {
     maven { url = 'https://maven.fabricmc.net/' }
+    maven { url = 'https://maven.terraformersmc.com/releases/' }
+    maven { url = 'https://maven.shedaniel.me/' }
+    exclusiveContent {
+        forRepository { maven { name = 'Modrinth'; url = 'https://api.modrinth.com/maven' } }
+        filter { includeGroup 'maven.modrinth' }
+    }
 }
 
 loom {
@@ -23,9 +29,9 @@ dependencies {
     implementation "net.fabricmc.fabric-api:fabric-api:${project.fabric_api_version}"
 
     // Flashback is required at runtime; we only compile against it.
-    compileOnly files("libs/Flashback-0.43.6-for-MC26.3.jar")
-    compileOnly files("libs/modmenu-21.0.0.jar")
-    compileOnly files("libs/cloth-config-fabric-26.3.159.jar")
+    compileOnly("maven.modrinth:flashback:${project.flashback_version}") { transitive = false }
+    compileOnly("com.terraformersmc:modmenu:${project.modmenu_version}") { transitive = false }
+    compileOnly("me.shedaniel.cloth:cloth-config-fabric:${project.cloth_config_version}") { transitive = false }
 }
 
 processResources {

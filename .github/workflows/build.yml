@@ -16,19 +16,14 @@ jobs:
           java-version: 25
           cache: gradle
       - run: ./gradlew build
-      - name: Package montage generator
+      - name: Collect release files
         run: |
-          mkdir -p dist/zip/montage-generator
-          cp montage-generator/build/libs/montage-generator.jar dist/zip/montage-generator/
-          cp "montage-generator/Montage Generator.bat" dist/zip/
-          (cd dist/zip && zip -r ../Montage-Generator.zip .)
-          cp $(ls build/libs/*.jar | grep -v -- '-sources\.jar$') dist/
+          mkdir -p dist
+          cp $(ls build/libs/*.jar | grep -v -- '-sources\.jar$') montage-generator/build/libs/montage-generator.jar dist/
       - uses: actions/upload-artifact@v6
         with:
           name: clips
-          path: |
-            dist/*.jar
-            dist/*.zip
+          path: dist/*.jar
       # A push to main publishes release v<mod_version> once; bump mod_version in gradle.properties for the next one.
       - name: Publish release
         if: github.event_name == 'push' && github.ref == 'refs/heads/main'
@@ -39,5 +34,5 @@ jobs:
           if gh release view "$tag" >/dev/null 2>&1; then
             echo "Release $tag already exists; bump mod_version to publish a new one."
           else
-            gh release create "$tag" --target "$GITHUB_SHA" --title "$tag" --generate-notes dist/*.jar dist/*.zip
+            gh release create "$tag" --target "$GITHUB_SHA" --title "$tag" --generate-notes dist/*.jar
           fi

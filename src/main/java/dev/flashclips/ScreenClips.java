@@ -3,15 +3,10 @@ package dev.flashclips;
 import com.mojang.blaze3d.pipeline.RenderTarget;
 import com.mojang.blaze3d.pipeline.TextureTarget;
 import com.mojang.blaze3d.systems.RenderSystem;
-import com.moulberry.flashback.Flashback;
-import com.moulberry.flashback.exporting.ImageFrame;
-import com.moulberry.flashback.exporting.SaveableFramebuffer;
-import com.moulberry.flashback.exporting.SaveableFramebufferQueue;
 import com.mojang.renderpearl.api.GpuFormat;
 import net.minecraft.client.Minecraft;
 
 import java.time.LocalDateTime;
-import java.util.ArrayDeque;
 import java.util.LinkedHashSet;
 
 /**
@@ -19,7 +14,7 @@ import java.util.LinkedHashSet;
  *
  * Render thread: every frame (capped at screenFps) the world image is copied into a capture target, the GUI is
  * drawn into it again without the chat layer (see GuiRendererMixin), and the result is read back
- * asynchronously with Flashback's framebuffer download queue. Frames go to ScreenEncoder, which keeps the
+ * asynchronously (FrameReader). Frames go to ScreenEncoder, which keeps the
  * last few seconds as compressed H.264 in memory.
  *
  * Main thread: a totem pop or kill schedules a save covering [event - before, event + after].
@@ -31,9 +26,7 @@ public final class ScreenClips {
     public static boolean traversingChat = false;
 
     private static TextureTarget captureTarget;
-    private static SaveableFramebufferQueue queue;
-    private static int queueWidth, queueHeight;
-    private static final ArrayDeque<Long> pendingTimes = new ArrayDeque<>();
+    private static FrameReader queue;
     private static long nextFrameNanos;
     private static boolean disabledAfterError;
 
@@ -62,7 +55,7 @@ public final class ScreenClips {
         if (disabledAfterError || ScreenEncoder.failed || !FlashClips.CONFIG.screenBufferEnabled) return false;
         Minecraft mc = Minecraft.getInstance();
         return FlashClips.isInWorld() && mc.level != null && mc.player != null
-                && !Flashback.isInReplay() && !Flashback.isExporting();
+                && !FlashbackCompat.isInReplay() && !FlashbackCompat.isExporting();
     }
 
     // ---------------------------------------------------------------- events (main thread)
@@ -159,20 +152,16 @@ public final class ScreenClips {
             outW = Math.max(2, outW & ~1);
             outH = Math.max(2, outH & ~1);
 
-            if (queue == null || queueWidth != outW || queueHeight != outH) {
-                if (queue != null) queue.close();
-                pendingTimes.clear();
-                queue = new SaveableFramebufferQueue(outW, outH);
-                queueWidth = outW;
-                queueHeight = outH;
+            if (queue == null || !queue.matches(srcW, srcH)) {
+                if (queue != null) {
+                    drain();
+                    queue.close();
+                }
+                queue = new FrameReader(srcW, srcH);
             }
 
-            if (queue.pendingCount() < 4) {
-                SaveableFramebuffer fb = queue.take();
-                queue.startDownload(captureTarget, fb, true);
-                pendingTimes.add(nowMs());
-            }
             drain();
+            queue.start(captureTarget.getColorTexture(), nowMs(), outW, outH); // skipped if the GPU is behind
         } catch (Throwable t) {
             FlashClips.LOGGER.error("Screen recorder failed to capture a frame; disabling it", t);
             disabledAfterError = true;
@@ -180,11 +169,7 @@ public final class ScreenClips {
     }
 
     private static void drain() {
-        ImageFrame frame;
-        while ((frame = queue.finishDownload()) != null) {
-            Long t = pendingTimes.poll();
-            ScreenEncoder.submit(frame, t != null ? t : nowMs());
-        }
+        queue.collect(ScreenEncoder::submit);
     }
 
     private static void releaseIfIdle() {
@@ -195,7 +180,6 @@ public final class ScreenClips {
                 if (queue.pendingCount() == 0) {
                     queue.close();
                     queue = null;
-                    pendingTimes.clear();
                 }
             } catch (Throwable t) {
                 queue = null;

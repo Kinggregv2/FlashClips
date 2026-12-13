@@ -1,6 +1,5 @@
 package dev.flashclips;
 
-import com.moulberry.flashback.exporting.ImageFrame;
 import org.bytedeco.ffmpeg.avcodec.AVCodec;
 import org.bytedeco.ffmpeg.avcodec.AVCodecContext;
 import org.bytedeco.ffmpeg.avcodec.AVCodecParameters;
@@ -40,14 +39,14 @@ import static org.bytedeco.ffmpeg.global.avutil.*;
 import static org.bytedeco.ffmpeg.global.swscale.*;
 
 /**
- * Encodes captured frames to H.264 on a background thread (using the FFmpeg that ships inside Flashback)
+ * Encodes captured frames to H.264 on a background thread (using the FFmpeg bundled in the mod)
  * and keeps the last few seconds of packets in memory. Saving just copies the right packets into an
  * mp4/mkv file, no re-encoding.
  */
 public final class ScreenEncoder {
     public static volatile boolean failed = false;
 
-    private record Item(ImageFrame frame, long ms) {}
+    private record Item(CapturedFrame frame, long ms) {}
 
     private record Packet(long pts, boolean key, byte[] data) {}
 
@@ -75,7 +74,7 @@ public final class ScreenEncoder {
 
     private ScreenEncoder() {}
 
-    public static void submit(ImageFrame frame, long ms) {
+    public static void submit(CapturedFrame frame, long ms) {
         if (failed) {
             frame.close();
             return;
@@ -138,8 +137,8 @@ public final class ScreenEncoder {
     // ---------------------------------------------------------------- encoding
 
     private static void encode(Item item) {
-        ImageFrame f = item.frame();
-        int w = f.width, h = f.height;
+        CapturedFrame f = item.frame();
+        int w = f.outWidth, h = f.outHeight;
         if (ctx == null || w != encW || h != encH) {
             closeEncoder();
             ring.clear();
@@ -149,24 +148,29 @@ public final class ScreenEncoder {
             }
         }
 
-        int srcFormat = f.ffmpegPixelFormat();
-        sws = sws_getCachedContext(sws, w, h, srcFormat, w, h, ctx.pix_fmt(), SWS_BILINEAR,
+        int srcFormat = AV_PIX_FMT_RGBA;
+        int sw = f.width, sh = f.height;
+        sws = sws_getCachedContext(sws, sw, sh, srcFormat, w, h, ctx.pix_fmt(), SWS_BILINEAR,
                 (SwsFilter) null, (SwsFilter) null, (DoublePointer) null);
         if (sws == null) throw new IllegalStateException("sws_getCachedContext failed");
 
+        // the GPU gives the bottom row first: start at the last row and step backwards to flip it
+        int stride = sw * 4;
+        long lastRow = f.pixels + (long) (sh - 1) * stride;
         BytePointer src = new BytePointer() {
             {
-                address = f.pixels;
+                address = lastRow;
                 position = 0;
-                limit = f.size;
-                capacity = f.size;
+                limit = stride;
+                capacity = stride;
             }
         };
         try (PointerPointer<BytePointer> srcData = new PointerPointer<>(4);
              IntPointer srcLines = new IntPointer(4)) {
-            av_image_fill_arrays(srcData, srcLines, src, srcFormat, w, h, 1);
+            srcData.put(0, src);
+            srcLines.put(0, -stride);
             av_frame_make_writable(yuv);
-            sws_scale(sws, srcData, srcLines, 0, h, yuv.data(), yuv.linesize());
+            sws_scale(sws, srcData, srcLines, 0, sh, yuv.data(), yuv.linesize());
         }
 
         long pts = item.ms();

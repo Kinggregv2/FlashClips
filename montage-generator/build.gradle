@@ -13,20 +13,32 @@ tasks.withType(JavaCompile).configureEach {
 }
 
 repositories {
-    exclusiveContent {
-        forRepository { maven { name = 'Modrinth'; url = 'https://api.modrinth.com/maven' } }
-        filter { includeGroup 'maven.modrinth' }
-    }
+    mavenCentral()
+}
+
+configurations {
+    bundle
+    implementation.extendsFrom bundle
 }
 
 dependencies {
-    // FFmpeg (bytedeco/javacpp) is loaded at runtime from the Flashback jar in the mods folder.
-    compileOnly("maven.modrinth:flashback:${project.flashback_version}") { transitive = false }
+    // FFmpeg and its natives are packed into the jar, so it runs on its own.
+    bundle("org.bytedeco:javacpp:${project.javacpp_version}") { transitive = false }
+    bundle("org.bytedeco:ffmpeg:${project.ffmpeg_version}") { transitive = false }
+    project.ffmpeg_platforms.split(',').each { p ->
+        bundle("org.bytedeco:javacpp:${project.javacpp_version}:${p}") { transitive = false }
+        bundle("org.bytedeco:ffmpeg:${project.ffmpeg_version}:${p}") { transitive = false }
+    }
 }
 
 jar {
     archiveFileName = 'montage-generator.jar'
     manifest {
-        attributes 'Main-Class': 'dev.flashclips.montage.Main'
+        attributes 'Main-Class': 'dev.flashclips.montage.Main', 'Enable-Native-Access': 'ALL-UNNAMED'
+    }
+    duplicatesStrategy = DuplicatesStrategy.EXCLUDE
+    from({ configurations.bundle.collect { zipTree(it) } }) {
+        exclude 'META-INF/*.SF', 'META-INF/*.DSA', 'META-INF/*.RSA', 'META-INF/MANIFEST.MF', 'module-info.class',
+                'META-INF/versions/*/module-info.class'
     }
 }

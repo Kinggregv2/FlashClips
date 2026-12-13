@@ -1,6 +1,5 @@
 package dev.flashclips;
 
-import com.moulberry.flashback.Flashback;
 import com.mojang.blaze3d.platform.InputConstants;
 import net.fabricmc.api.ClientModInitializer;
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
@@ -23,7 +22,7 @@ import java.nio.file.Path;
 
 /**
  * Chat-free rolling screen recording. Saves a short video when you pop someone's totem, get a kill,
- * or press the clip key. Uses the FFmpeg that ships inside Flashback for encoding.
+ * or press the clip key. Encodes with the FFmpeg bundled in the mod.
  */
 public class FlashClips implements ClientModInitializer {
     public static final String MOD_ID = "clips";
@@ -77,7 +76,7 @@ public class FlashClips implements ClientModInitializer {
 
     private static void onEndTick(Minecraft mc) {
         clientTicks++;
-        if (mc.player == null || mc.level == null || !inWorld || Flashback.isInReplay()) {
+        if (mc.player == null || mc.level == null || !inWorld || FlashbackCompat.isInReplay()) {
             while (clipKey.consumeClick()) { /* swallow */ }
             return;
         }

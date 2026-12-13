@@ -29,8 +29,8 @@ import java.util.regex.Pattern;
 import java.util.stream.Stream;
 
 /**
- * Montage generator: a tiny local web app. Start it from the game folder (Montage Generator.bat); it serves a page
- * on 127.0.0.1 and opens it in the browser. Montages go to "montage clips/montages".
+ * Montage generator: a tiny local web app. Double-click montage-generator.jar in the Minecraft instance folder; it
+ * serves a page on 127.0.0.1 and opens it in the browser. Montages go to "montage clips/montages".
  */
 public final class Main {
     private static Path clipsDir;
@@ -50,7 +50,7 @@ public final class Main {
     private static final Map<String, Cached> probeCache = new ConcurrentHashMap<>();
 
     public static void main(String[] args) throws Exception {
-        Path gameDir = (args.length > 0 ? Path.of(args[0]) : Path.of("")).toAbsolutePath();
+        Path gameDir = (args.length > 0 ? Path.of(args[0]) : jarFolder()).toAbsolutePath();
         clipsDir = gameDir.resolve("montage clips");
         outDir = clipsDir.resolve("montages");
         Files.createDirectories(outDir);
@@ -94,6 +94,16 @@ public final class Main {
         }, "watchdog");
         watchdog.setDaemon(true);
         watchdog.start();
+    }
+
+    /** The folder montage-generator.jar is in (the Minecraft instance folder). */
+    private static Path jarFolder() {
+        try {
+            Path jar = Path.of(Main.class.getProtectionDomain().getCodeSource().getLocation().toURI());
+            return Files.isRegularFile(jar) ? jar.getParent() : Path.of("");
+        } catch (Exception e) {
+            return Path.of("");
+        }
     }
 
     /** Picks up the mod's before/after settings (shown as the generator defaults). */
@@ -297,10 +307,16 @@ public final class Main {
 
     private static void reveal(HttpExchange ex) throws IOException {
         Path target = lastOutput != null ? lastOutput : outDir;
-        if (Files.isRegularFile(target)) {
-            new ProcessBuilder("explorer.exe", "/select,", target.toString()).start();
+        if (System.getProperty("os.name", "").toLowerCase(Locale.ROOT).contains("win")) {
+            if (Files.isRegularFile(target)) {
+                new ProcessBuilder("explorer.exe", "/select,", target.toString()).start();
+            } else {
+                new ProcessBuilder("explorer.exe", target.toString()).start();
+            }
         } else {
-            new ProcessBuilder("explorer.exe", target.toString()).start();
+            Path dir = Files.isRegularFile(target) ? target.getParent() : target;
+            new ProcessBuilder(System.getProperty("os.name", "").toLowerCase(Locale.ROOT).contains("mac") ? "open" : "xdg-open",
+                    dir.toString()).start();
         }
         sendJson(ex, "{\"ok\":true}");
     }

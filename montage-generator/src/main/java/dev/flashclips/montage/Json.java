@@ -1,4 +1,4 @@
-package dev.flashclips.editor;
+package dev.flashclips.montage;
 
 import java.util.Locale;
 

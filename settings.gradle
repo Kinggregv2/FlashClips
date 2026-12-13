@@ -8,5 +8,5 @@ pluginManagement {
 
 rootProject.name = 'flashclips'
 
-// Standalone montage editor (plain Java, uses the FFmpeg bundled in Flashback)
-include 'editor'
+// Standalone montage generator (plain Java, uses the FFmpeg bundled in Flashback)
+include 'montage-generator'

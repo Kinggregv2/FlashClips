@@ -1,4 +1,4 @@
-package dev.flashclips.editor;
+package dev.flashclips.montage;
 
 import org.bytedeco.ffmpeg.avcodec.AVCodec;
 import org.bytedeco.ffmpeg.avcodec.AVCodecContext;
@@ -38,7 +38,8 @@ public final class Exporter {
 
     public record Segment(Path file, double start, double end) {}
 
-    public record Settings(List<Segment> segments, int width, int height, Path music, double musicStart,
+    /** vertical: crop the middle of each frame to 9:16 (width/height are then the vertical output size). */
+    public record Settings(List<Segment> segments, int width, int height, boolean vertical, Path music, double musicStart,
                            double musicVolume, double gameVolume, Path output) {}
 
     public interface Progress {
@@ -263,6 +264,7 @@ public final class Exporter {
                 long pts = Math.round((offsetSec + (t - seg.start())) * 1000);
                 if (pts <= lastVideoPts) pts = lastVideoPts + 1;
                 lastVideoPts = pts;
+                if (s.vertical()) cropToOutputAspect(f);
                 sws = sws_getCachedContext(sws, f.width(), f.height(), f.format(), yuv.width(), yuv.height(),
                         venc.pix_fmt(), SWS_BICUBIC, (SwsFilter) null, (SwsFilter) null, (DoublePointer) null);
                 check(av_frame_make_writable(yuv), "frame writable");
@@ -273,6 +275,24 @@ public final class Exporter {
             }
             av_frame_unref(f);
         }
+    }
+
+    /** Cuts the sides (or top/bottom) off the frame so it has the output's aspect ratio, keeping the middle. */
+    private void cropToOutputAspect(AVFrame f) {
+        int fw = f.width(), fh = f.height();
+        long wantW = (long) fh * yuv.width() / yuv.height();
+        if (wantW < fw) {
+            int cut = (int) (fw - wantW) & ~1;
+            f.crop_left(cut / 2);
+            f.crop_right(cut - cut / 2);
+        } else {
+            long wantH = (long) fw * yuv.height() / yuv.width();
+            int cut = (int) (fh - wantH) & ~1;
+            if (cut <= 0) return;
+            f.crop_top(cut / 2);
+            f.crop_bottom(cut - cut / 2);
+        }
+        check(av_frame_apply_cropping(f, AV_FRAME_CROP_UNALIGNED), "crop frame");
     }
 
     // ---------------------------------------------------------------- audio

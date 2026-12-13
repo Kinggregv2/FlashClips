@@ -1,4 +1,4 @@
-package dev.flashclips.editor;
+package dev.flashclips.montage;
 
 import org.bytedeco.ffmpeg.avformat.AVFormatContext;
 import org.bytedeco.ffmpeg.avutil.AVDictionary;

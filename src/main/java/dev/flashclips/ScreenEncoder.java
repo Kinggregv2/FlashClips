@@ -95,7 +95,7 @@ public final class ScreenEncoder {
         saveRequests.add(new SaveRequest(startMs, endMs, label, time, List.copyOf(events)));
     }
 
-    /** JSON stored in the file's "comment" tag so the Clips editor knows where the pops/kills are. */
+    /** JSON stored in the file's "comment" tag so the montage generator knows where the pops/kills are. */
     private static String eventsJson(List<ClipEvent> events, long firstMs) {
         StringBuilder sb = new StringBuilder("{\"clips\":1,\"events\":[");
         for (int i = 0; i < events.size(); i++) {

@@ -25,8 +25,8 @@ dependencies {
 }
 
 jar {
-    archiveFileName = 'clips-editor.jar'
+    archiveFileName = 'montage-generator.jar'
     manifest {
-        attributes 'Main-Class': 'dev.flashclips.editor.Main'
+        attributes 'Main-Class': 'dev.flashclips.montage.Main'
     }
 }

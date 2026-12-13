@@ -1,4 +1,4 @@
-package dev.flashclips.editor;
+package dev.flashclips.montage;
 
 import com.sun.net.httpserver.HttpExchange;
 import com.sun.net.httpserver.HttpServer;
@@ -7,7 +7,6 @@ import java.awt.Desktop;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
-import java.io.RandomAccessFile;
 import java.net.InetAddress;
 import java.net.InetSocketAddress;
 import java.net.URI;
@@ -30,13 +29,14 @@ import java.util.regex.Pattern;
 import java.util.stream.Stream;
 
 /**
- * Clips editor: a tiny local web app. Start it from the game folder (Clips Editor.bat); it serves a page on
- * 127.0.0.1 and opens it in the browser. Exports go to "montage clips/montages".
+ * Montage generator: a tiny local web app. Start it from the game folder (Montage Generator.bat); it serves a page
+ * on 127.0.0.1 and opens it in the browser. Montages go to "montage clips/montages".
  */
 public final class Main {
     private static Path clipsDir;
     private static Path outDir;
     private static Path tempDir;
+    private static Path appDir;
     private static volatile Path music;
     private static volatile long lastPing = System.currentTimeMillis();
 
@@ -54,15 +54,15 @@ public final class Main {
         clipsDir = gameDir.resolve("montage clips");
         outDir = clipsDir.resolve("montages");
         Files.createDirectories(outDir);
-        tempDir = Files.createTempDirectory("clips-editor");
+        tempDir = Files.createTempDirectory("montage-generator");
+        appDir = gameDir.resolve("montage-generator");
         readModConfig(gameDir.resolve("config").resolve("clips.json"));
 
         HttpServer server = HttpServer.create(new InetSocketAddress(InetAddress.getLoopbackAddress(), 0), 0);
         server.createContext("/", Main::index);
         server.createContext("/api/clips", Main::listClips);
-        server.createContext("/clip", Main::serveClip);
         server.createContext("/api/music", Main::uploadMusic);
-        server.createContext("/api/export", Main::startExport);
+        server.createContext("/api/generate", Main::startGenerate);
         server.createContext("/api/status", ex -> sendJson(ex, status()));
         server.createContext("/api/defaults", ex -> sendJson(ex, "{\"before\":" + Json.num(configBefore) + ",\"after\":" + Json.num(ClipInfo.defaultAfter) + "}"));
         server.createContext("/api/reveal", Main::reveal);
@@ -78,7 +78,7 @@ public final class Main {
         server.start();
 
         String url = "http://127.0.0.1:" + server.getAddress().getPort() + "/";
-        log("Clips editor at " + url + " (clips: " + clipsDir + ")");
+        log("Montage generator at " + url + " (clips: " + clipsDir + ")");
         if (!Boolean.getBoolean("clips.noBrowser")) openBrowser(url);
 
         // Quit on its own once the page has been closed for a while (and nothing is exporting).
@@ -96,7 +96,7 @@ public final class Main {
         watchdog.start();
     }
 
-    /** Picks up the mod's before/after settings (shown as the editor defaults). */
+    /** Picks up the mod's before/after settings (shown as the generator defaults). */
     static volatile double configBefore = 1.0;
 
     private static void readModConfig(Path file) {
@@ -112,7 +112,7 @@ public final class Main {
     }
 
     static void log(String s) {
-        System.out.println("[Clips editor] " + s);
+        System.out.println("[Montage generator] " + s);
     }
 
     private static void openBrowser(String url) {
@@ -137,36 +137,42 @@ public final class Main {
             send(ex, 404, "text/plain", "not found".getBytes());
             return;
         }
-        try (InputStream in = Main.class.getResourceAsStream("/editor/index.html")) {
+        try (InputStream in = Main.class.getResourceAsStream("/montage/index.html")) {
             send(ex, 200, "text/html; charset=utf-8", in.readAllBytes());
         }
     }
 
+    private static List<Path> clipFiles() throws IOException {
+        if (!Files.isDirectory(clipsDir)) return List.of();
+        try (Stream<Path> list = Files.list(clipsDir)) {
+            return list.filter(Files::isRegularFile)
+                    .filter(p -> {
+                        String n = p.getFileName().toString().toLowerCase(Locale.ROOT);
+                        return n.endsWith(".mp4") || n.endsWith(".mkv");
+                    })
+                    .sorted()
+                    .toList();
+        }
+    }
+
+    private static ClipInfo probeCached(Path f) throws IOException {
+        String name = f.getFileName().toString();
+        long modified = Files.getLastModifiedTime(f).toMillis();
+        Cached c = probeCache.get(name);
+        if (c == null || c.modified() != modified) {
+            ClipInfo info = ClipInfo.probe(f);
+            if (info == null) return null;
+            c = new Cached(modified, info);
+            probeCache.put(name, c);
+        }
+        return c.info();
+    }
+
     private static void listClips(HttpExchange ex) throws IOException {
         List<String> json = new ArrayList<>();
-        if (Files.isDirectory(clipsDir)) {
-            List<Path> files;
-            try (Stream<Path> list = Files.list(clipsDir)) {
-                files = list.filter(Files::isRegularFile)
-                        .filter(p -> {
-                            String n = p.getFileName().toString().toLowerCase(Locale.ROOT);
-                            return n.endsWith(".mp4") || n.endsWith(".mkv");
-                        })
-                        .sorted()
-                        .toList();
-            }
-            for (Path f : files) {
-                String name = f.getFileName().toString();
-                long modified = Files.getLastModifiedTime(f).toMillis();
-                Cached c = probeCache.get(name);
-                if (c == null || c.modified() != modified) {
-                    ClipInfo info = ClipInfo.probe(f);
-                    if (info == null) continue;
-                    c = new Cached(modified, info);
-                    probeCache.put(name, c);
-                }
-                json.add(c.info().toJson());
-            }
+        for (Path f : clipFiles()) {
+            ClipInfo info = probeCached(f);
+            if (info != null) json.add(info.toJson());
         }
         sendJson(ex, "[" + String.join(",", json) + "]");
     }
@@ -175,51 +181,6 @@ public final class Main {
         if (name == null || name.contains("/") || name.contains("\\") || name.contains("..")) return null;
         Path p = clipsDir.resolve(name).normalize();
         return p.getParent().equals(clipsDir.normalize()) && Files.isRegularFile(p) ? p : null;
-    }
-
-    private static final Pattern RANGE = Pattern.compile("bytes=(\\d*)-(\\d*)");
-
-    private static void serveClip(HttpExchange ex) throws IOException {
-        Path f = clipFile(query(ex).get("name"));
-        if (f == null) {
-            send(ex, 404, "text/plain", "not found".getBytes());
-            return;
-        }
-        long len = Files.size(f);
-        long start = 0, end = len - 1;
-        int code = 200;
-        String range = ex.getRequestHeaders().getFirst("Range");
-        if (range != null) {
-            Matcher m = RANGE.matcher(range);
-            if (m.matches()) {
-                if (!m.group(1).isEmpty()) start = Long.parseLong(m.group(1));
-                if (!m.group(2).isEmpty()) end = Math.min(len - 1, Long.parseLong(m.group(2)));
-                if (m.group(1).isEmpty() && !m.group(2).isEmpty()) {
-                    start = Math.max(0, len - Long.parseLong(m.group(2)));
-                    end = len - 1;
-                }
-                code = 206;
-                ex.getResponseHeaders().set("Content-Range", "bytes " + start + "-" + end + "/" + len);
-            }
-        }
-        String type = f.toString().toLowerCase(Locale.ROOT).endsWith(".mkv") ? "video/x-matroska" : "video/mp4";
-        ex.getResponseHeaders().set("Content-Type", type);
-        ex.getResponseHeaders().set("Accept-Ranges", "bytes");
-        long count = end - start + 1;
-        ex.sendResponseHeaders(code, count);
-        try (RandomAccessFile raf = new RandomAccessFile(f.toFile(), "r"); OutputStream out = ex.getResponseBody()) {
-            raf.seek(start);
-            byte[] buf = new byte[1 << 16];
-            long left = count;
-            while (left > 0) {
-                int n = raf.read(buf, 0, (int) Math.min(buf.length, left));
-                if (n < 0) break;
-                out.write(buf, 0, n);
-                left -= n;
-            }
-        } catch (IOException ignored) {
-            // browser cancelled the request (normal while seeking)
-        }
     }
 
     private static void uploadMusic(HttpExchange ex) throws IOException {
@@ -237,50 +198,59 @@ public final class Main {
         sendJson(ex, "{\"ok\":true}");
     }
 
-    /**
-     * Body: first line is url-encoded settings (musicVolume, gameVolume, musicStart, useMusic),
-     * then one line per clip: name TAB start TAB end (seconds).
-     */
-    private static void startExport(HttpExchange ex) throws IOException {
+    static final double MUSIC_VOLUME = 0.8, GAME_VOLUME = 0.4;
+    /** Videos shorter than this come out vertical (9:16), for Shorts/TikTok. */
+    static final double VERTICAL_BELOW = 180;
+
+    /** Body (url-encoded): before, after, length (seconds), useMusic=1 for the uploaded file, youtube=link. */
+    private static void startGenerate(HttpExchange ex) throws IOException {
         if (!"POST".equals(ex.getRequestMethod())) {
             send(ex, 405, "text/plain", new byte[0]);
             return;
         }
         if ("running".equals(state)) {
-            sendJson(ex, "{\"ok\":false,\"error\":\"An export is already running\"}");
+            sendJson(ex, "{\"ok\":false,\"error\":\"A montage is already being generated\"}");
             return;
         }
-        String body = new String(ex.getRequestBody().readAllBytes(), StandardCharsets.UTF_8);
-        String[] lines = body.split("\n");
-        Map<String, String> opts = parseQuery(lines[0]);
-        List<Exporter.Segment> segments = new ArrayList<>();
-        int w = 0, h = 0;
-        for (int i = 1; i < lines.length; i++) {
-            String[] parts = lines[i].split("\t");
-            if (parts.length < 3) continue;
-            Path f = clipFile(parts[0]);
-            if (f == null) continue;
-            double start = Double.parseDouble(parts[1]), end = Double.parseDouble(parts[2]);
-            if (end <= start) continue;
-            segments.add(new Exporter.Segment(f, start, end));
-            if (w == 0) {
-                Cached c = probeCache.get(parts[0]);
-                ClipInfo info = c != null ? c.info() : ClipInfo.probe(f);
-                if (info != null) {
-                    w = info.width();
-                    h = info.height();
-                }
-            }
+        Map<String, String> opts = parseQuery(new String(ex.getRequestBody().readAllBytes(), StandardCharsets.UTF_8));
+        double before = Math.max(0, num(opts.get("before"), configBefore));
+        double after = Math.max(0, num(opts.get("after"), ClipInfo.defaultAfter));
+        double length = num(opts.get("length"), 0);
+        String youtube = opts.getOrDefault("youtube", "").trim();
+        boolean useUpload = "1".equals(opts.get("useMusic")) && music != null;
+        if (length <= 0) {
+            sendJson(ex, "{\"ok\":false,\"error\":\"Enter a video length\"}");
+            return;
         }
+        if (!youtube.isEmpty() && !youtube.matches("https?://(www\\.|m\\.|music\\.)?(youtube\\.com|youtu\\.be)/\\S+")) {
+            sendJson(ex, "{\"ok\":false,\"error\":\"That doesn't look like a YouTube link\"}");
+            return;
+        }
+
+        List<ClipInfo> clips = new ArrayList<>();
+        for (Path f : clipFiles()) {
+            ClipInfo info = probeCached(f);
+            if (info != null) clips.add(info);
+        }
+        List<Exporter.Segment> segments = Generator.pick(clips, clipsDir, before, after, length);
         if (segments.isEmpty()) {
-            sendJson(ex, "{\"ok\":false,\"error\":\"No clips selected\"}");
+            sendJson(ex, "{\"ok\":false,\"error\":\"No clips found in the montage clips folder\"}");
             return;
         }
-        boolean useMusic = "1".equals(opts.get("useMusic")) && music != null;
+        double total = segments.stream().mapToDouble(sg -> sg.end() - sg.start()).sum();
+        boolean vertical = length < VERTICAL_BELOW;
+        int w, h;
+        if (vertical) {
+            w = 1080;
+            h = 1920;
+        } else {
+            ClipInfo first = probeCached(segments.get(0).file());
+            w = first != null && first.width() > 0 ? first.width() : 1920;
+            h = first != null && first.height() > 0 ? first.height() : 1080;
+        }
         Path output = outDir.resolve("montage_" + DateTimeFormatter.ofPattern("yyyy-MM-dd_HH-mm-ss").format(LocalDateTime.now()) + ".mp4");
-        Exporter.Settings settings = new Exporter.Settings(segments, w > 0 ? w : 1920, h > 0 ? h : 1080,
-                useMusic ? music : null, num(opts.get("musicStart"), 0), num(opts.get("musicVolume"), 0.8),
-                num(opts.get("gameVolume"), 0.5), output);
+        String shortNote = total < length - 0.05
+                ? " (only " + Generator.mmss(total) + " of footage with these settings, so it is shorter than asked)" : "";
 
         state = "running";
         progress = 0;
@@ -288,24 +258,34 @@ public final class Main {
         lastOutput = null;
         Thread t = new Thread(() -> {
             try {
+                Path track = null;
+                if (!youtube.isEmpty()) {
+                    message = "Getting the audio from YouTube";
+                    track = YouTube.downloadAudio(youtube, appDir, tempDir);
+                } else if (useUpload) {
+                    track = music;
+                }
+                Exporter.Settings settings = new Exporter.Settings(segments, w, h, vertical, track, 0,
+                        MUSIC_VOLUME, GAME_VOLUME, output);
                 Exporter.export(settings, (p, msg) -> {
                     progress = p;
                     message = msg;
                 });
                 lastOutput = output;
-                message = "Saved " + output.getFileName();
+                message = "Saved " + output.getFileName() + " (" + segments.size() + " clips, "
+                        + Generator.mmss(total) + (vertical ? ", vertical" : "") + ")" + shortNote;
                 state = "done";
             } catch (Throwable e) {
-                log("Export failed: " + e);
+                log("Generating failed: " + e);
                 e.printStackTrace();
-                message = "Export failed: " + e.getMessage();
+                message = "Generating failed: " + e.getMessage();
                 state = "error";
                 try {
                     Files.deleteIfExists(output);
                 } catch (IOException ignored) {
                 }
             }
-        }, "export");
+        }, "generate");
         t.start();
         sendJson(ex, "{\"ok\":true}");
     }

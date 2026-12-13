@@ -8,7 +8,11 @@ import net.minecraft.network.chat.Component;
 import net.minecraft.network.chat.contents.TranslatableContents;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.tags.BlockTags;
+import net.minecraft.world.InteractionHand;
 import net.minecraft.world.entity.boss.enderdragon.EndCrystal;
+import net.minecraft.world.entity.vehicle.minecart.MinecartTNT;
+import net.minecraft.world.item.Items;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.RespawnAnchorBlock;
@@ -30,13 +34,21 @@ import java.util.regex.Pattern;
  * Works out (client side) when you killed another player.
  * Two sources, deduplicated per victim:
  *  - a vanilla death message ("death.*" translation) or a custom regex naming you as the killer
- *  - a player you hit (or who stood next to a crystal/anchor you popped) dying shortly after
+ *  - a player you hit (or who stood next to a crystal/anchor/TNT minecart of yours) dying shortly after
  */
 public final class KillTracker {
     private static final Map<UUID, Long> lastHitByMe = new HashMap<>();
     private static final Map<UUID, Long> lastKillTick = new HashMap<>();
     private static final Set<UUID> deadPlayers = new HashSet<>();
+    /** Pops not credited to you (yet): the explosion packet can arrive just after the pop. */
+    private static final Map<UUID, Long> uncreditedPops = new HashMap<>();
+    private static final long POP_GRACE_TICKS = 20;
     private static List<Pattern> customPatterns;
+    /** TNT minecarts you placed or hit recently: where, and when (ticks). */
+    private static final List<Vec3> myCartPos = new ArrayList<>();
+    private static final List<Long> myCartTick = new ArrayList<>();
+    private static final long CART_SECONDS = 15;
+    private static final double CART_RANGE = 10;
 
     private KillTracker() {}
 
@@ -44,6 +56,9 @@ public final class KillTracker {
         lastHitByMe.clear();
         lastKillTick.clear();
         deadPlayers.clear();
+        myCartPos.clear();
+        myCartTick.clear();
+        uncreditedPops.clear();
     }
 
     // ---- "I hurt them" tracking ----
@@ -55,15 +70,42 @@ public final class KillTracker {
             lastHitByMe.put(victim.getUUID(), FlashClips.ticks());
         } else if (target instanceof EndCrystal) {
             creditNearby(target.position());
+        } else if (target instanceof MinecartTNT) {
+            rememberCart(target.position());
         }
     }
 
-    public static void onUseBlock(Player player, Level level, BlockHitResult hit) {
+    public static void onUseBlock(Player player, Level level, InteractionHand hand, BlockHitResult hit) {
         Minecraft mc = Minecraft.getInstance();
         if (player != mc.player) return;
         BlockState state = level.getBlockState(hit.getBlockPos());
         if (state.getBlock() instanceof RespawnAnchorBlock && state.getValue(RespawnAnchorBlock.CHARGE) > 0) {
             creditNearby(Vec3.atCenterOf(hit.getBlockPos()));
+        } else if (state.is(BlockTags.RAILS) && player.getItemInHand(hand).is(Items.TNT_MINECART)) {
+            rememberCart(Vec3.atCenterOf(hit.getBlockPos()));
+        }
+    }
+
+    private static void rememberCart(Vec3 pos) {
+        myCartPos.add(pos);
+        myCartTick.add(FlashClips.ticks());
+        creditNearby(pos);
+    }
+
+    /** Any explosion: if one of your TNT minecarts could have caused it, credit the players it hit. */
+    public static void onExplosion(Vec3 center) {
+        long now = FlashClips.ticks();
+        for (int i = myCartPos.size() - 1; i >= 0; i--) {
+            if (now - myCartTick.get(i) > CART_SECONDS * 20) {
+                myCartPos.remove(i);
+                myCartTick.remove(i);
+            }
+        }
+        for (Vec3 p : myCartPos) {
+            if (p.distanceToSqr(center) <= CART_RANGE * CART_RANGE) {
+                creditNearby(center);
+                return;
+            }
         }
     }
 
@@ -74,6 +116,8 @@ public final class KillTracker {
         for (AbstractClientPlayer p : mc.level.players()) {
             if (p != mc.player && p.distanceToSqr(pos) <= r2) {
                 lastHitByMe.put(p.getUUID(), FlashClips.ticks());
+                Long popped = uncreditedPops.remove(p.getUUID());
+                if (popped != null && FlashClips.ticks() - popped <= POP_GRACE_TICKS) ScreenClips.onEvent("pop");
             }
         }
     }
@@ -93,6 +137,7 @@ public final class KillTracker {
         long now = FlashClips.ticks();
         lastHitByMe.values().removeIf(t -> now - t > 20L * 60);
         lastKillTick.values().removeIf(t -> now - t > 20L * 60);
+        uncreditedPops.values().removeIf(t -> now - t > POP_GRACE_TICKS);
     }
 
     /** Entity event 3 = death animation; called from LivingEntityMixin. */
@@ -216,6 +261,8 @@ public final class KillTracker {
         Long hit = lastHitByMe.get(p.getUUID());
         if (hit != null && FlashClips.ticks() - hit <= FlashClips.CONFIG.killCreditSeconds * 20L) {
             ScreenClips.onEvent("pop");
+        } else {
+            uncreditedPops.put(p.getUUID(), FlashClips.ticks());
         }
     }
 }

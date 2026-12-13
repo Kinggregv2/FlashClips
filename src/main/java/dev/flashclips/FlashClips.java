@@ -58,7 +58,7 @@ public class FlashClips implements ClientModInitializer {
             return InteractionResult.PASS;
         });
         UseBlockCallback.EVENT.register((player, level, hand, hit) -> {
-            if (level.isClientSide()) KillTracker.onUseBlock(player, level, hit);
+            if (level.isClientSide()) KillTracker.onUseBlock(player, level, hand, hit);
             return InteractionResult.PASS;
         });
         ClientReceiveMessageEvents.GAME.register((message, overlay) -> {

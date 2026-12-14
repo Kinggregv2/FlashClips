@@ -35,49 +35,44 @@ import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
+import java.util.BitSet;
 import java.util.List;
 import java.util.function.Supplier;
 
 /**
  * Draws the GUI a second time into the screen recorder's capture target, skipping the draw
- * calls that belong to the chat layer. What you see on screen is unchanged.
+ * calls that belong to excluded layers (chat, titles, scoreboard, mod overlays...; see ScreenClips).
+ * What you see on screen is unchanged.
  */
 @Mixin(GuiRenderer.class)
 public abstract class GuiRendererMixin {
     @Shadow @Final private List<?> draws;
     @Shadow private RenderPipeline previousPipeline;
 
-    @Unique private boolean flashclips$lastInChat;
-    @Unique private int flashclips$chatStart = -1;
-    @Unique private int flashclips$chatEnd = -1;
+    @Unique private boolean flashclips$lastExcluded;
+    @Unique private final BitSet flashclips$excludedDraws = new BitSet();
     @Unique private boolean flashclips$capturing;
 
     @Inject(method = "prepare", at = @At("HEAD"))
     private void flashclips$prepareHead(CallbackInfo ci) {
-        this.flashclips$lastInChat = false;
-        this.flashclips$chatStart = -1;
-        this.flashclips$chatEnd = -1;
+        this.flashclips$lastExcluded = false;
+        this.flashclips$excludedDraws.clear();
     }
 
     @Inject(method = "addElementToMesh", at = @At("HEAD"))
-    private void flashclips$trackChat(GuiElementRenderState element, CallbackInfo ci) {
-        boolean inChat = ScreenClips.traversingChat;
-        if (inChat != this.flashclips$lastInChat) {
-            // Force a fresh draw call so chat never shares a draw with other GUI elements.
+    private void flashclips$splitExcluded(GuiElementRenderState element, CallbackInfo ci) {
+        boolean excluded = ScreenClips.traversingExcluded;
+        if (excluded != this.flashclips$lastExcluded) {
+            // Force a fresh draw call so excluded elements never share a draw with kept ones.
             this.previousPipeline = null;
-            if (inChat) {
-                this.flashclips$chatStart = this.draws.size();
-            } else {
-                this.flashclips$chatEnd = this.draws.size();
-            }
-            this.flashclips$lastInChat = inChat;
+            this.flashclips$lastExcluded = excluded;
         }
     }
 
-    @Inject(method = "prepare", at = @At("RETURN"))
-    private void flashclips$prepareReturn(CallbackInfo ci) {
-        if (this.flashclips$chatStart >= 0 && this.flashclips$chatEnd < this.flashclips$chatStart) {
-            this.flashclips$chatEnd = this.draws.size();
+    @Inject(method = "addElementToMesh", at = @At("RETURN"))
+    private void flashclips$markExcluded(GuiElementRenderState element, CallbackInfo ci) {
+        if (ScreenClips.traversingExcluded && !this.draws.isEmpty()) {
+            this.flashclips$excludedDraws.set(this.draws.size() - 1);
         }
     }
 
@@ -121,23 +116,22 @@ public abstract class GuiRendererMixin {
         void draw(RenderTarget target, int from, int to);
     }
 
-    /** Draws the range again into the capture target, leaving out the chat's draw calls. */
+    /** Draws the range again into the capture target, leaving out the excluded draw calls. */
     @Unique
     private void flashclips$drawToCapture(int from, int to, RangeDraw draw) {
         if (!this.flashclips$capturing) return;
         RenderTarget capture = ScreenClips.captureTarget();
         if (capture == null) return;
 
-        int chatStart = this.flashclips$chatStart;
-        int chatEnd = this.flashclips$chatEnd;
-        if (chatStart < 0) {
-            if (to > from) draw.draw(capture, from, to);
-            return;
+        BitSet excluded = this.flashclips$excludedDraws;
+        int start = from;
+        while (start < to) {
+            start = excluded.nextClearBit(start);
+            if (start >= to) break;
+            int end = Math.min(to, excluded.nextSetBit(start) < 0 ? to : excluded.nextSetBit(start));
+            draw.draw(capture, start, end);
+            start = end;
         }
-        int aEnd = Math.min(to, chatStart);
-        if (aEnd > from) draw.draw(capture, from, aEnd);
-        int bStart = Math.max(from, chatEnd);
-        if (to > bStart) draw.draw(capture, bStart, to);
     }
 
     @Inject(method = "draw", at = @At("RETURN"))

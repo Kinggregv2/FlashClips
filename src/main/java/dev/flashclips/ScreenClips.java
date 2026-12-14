@@ -15,7 +15,7 @@ import java.util.LinkedHashSet;
  * Rolling screen recording for montage clips.
  *
  * Render thread: every frame (capped at screenFps) the world image is copied into a capture target, the GUI is
- * drawn into it again without the chat layer (see GuiRendererMixin), and the result is read back
+ * drawn into it again without the excluded HUD layers (see GuiRendererMixin), and the result is read back
  * asynchronously (FrameReader). Frames go to ScreenEncoder, which keeps the
  * last few seconds as compressed H.264 in memory.
  *
@@ -23,9 +23,17 @@ import java.util.LinkedHashSet;
  * Events close together are merged into one video.
  */
 public final class ScreenClips {
-    // chat isolation state (render thread)
-    public static int chatStratum = -1;
-    public static boolean traversingChat = false;
+    // HUD filtering state (render thread), see GuiFrameMixin, HudFilterMixin and GuiRenderStateMixin
+    /** GUI layers (strata) that are left out of the recording. */
+    public static final java.util.Set<Object> excludedLayers =
+            java.util.Collections.newSetFromMap(new java.util.IdentityHashMap<>());
+    /** True while the GUI renderer walks an excluded layer. */
+    public static boolean traversingExcluded = false;
+    private static Runnable lastResetNextLayer;
+    private static Runnable nextLayer;
+    private static int excludeDepth;
+    private static int allowDepth;
+    private static boolean excluding;
 
     private static TextureTarget captureTarget;
     private static FrameReader queue;
@@ -99,6 +107,68 @@ public final class ScreenClips {
             pending = null;
             ScreenEncoder.requestSave(p.startMs, p.endMs, String.join("+", p.labels), p.time, p.events);
         }
+    }
+
+    // ---------------------------------------------------------------- HUD filtering (render thread)
+    //
+    // While the GUI of a frame is built, everything is left out of the recording by default (chat, titles,
+    // action bar, scoreboard, boss bars, effects, tab list, toasts, F3, subtitles, and anything other mods
+    // or servers draw on the HUD). Only the vanilla hotbar, health, armor, hunger, air, mount health,
+    // XP/locator bar, held item name, crosshair, camera overlays (pumpkin, vignette, portal...) and open
+    // screens other than chat are kept. Every switch starts a new GUI layer, and excluded layers are
+    // skipped when the GUI is drawn again into the capture target.
+
+    /** The GUI render state was reset for a new frame. */
+    public static void onGuiReset(Runnable nextLayerOfThisState) {
+        excludedLayers.clear();
+        traversingExcluded = false;
+        lastResetNextLayer = nextLayerOfThisState;
+        nextLayer = null;
+        excludeDepth = 0;
+        allowDepth = 0;
+        excluding = false;
+    }
+
+    /** Start of the GUI of a frame (right after the render state reset). */
+    public static void beginGuiFrame() {
+        if (lastResetNextLayer == null || !isRecording()) return;
+        nextLayer = lastResetNextLayer;
+        excludeDepth = 1;
+        refresh();
+    }
+
+    /** End of the GUI of a frame. */
+    public static void endGuiFrame() {
+        if (nextLayer == null) return;
+        excludeDepth = 0;
+        allowDepth = 0;
+        refresh();
+        nextLayer = null;
+    }
+
+    /** Start of something that is kept in the recording (hotbar, health, crosshair, a screen...). */
+    public static void beginAllowed() {
+        if (nextLayer == null) return;
+        allowDepth++;
+        refresh();
+    }
+
+    public static void endAllowed() {
+        if (nextLayer == null || allowDepth == 0) return;
+        allowDepth--;
+        refresh();
+    }
+
+    /** Whether what is drawn right now is left out of the recording. */
+    public static boolean isExcluding() {
+        return excluding;
+    }
+
+    private static void refresh() {
+        boolean now = excludeDepth > 0 && allowDepth == 0;
+        if (now == excluding) return;
+        excluding = now;
+        nextLayer.run(); // the new layer is marked excluded (or not) by GuiRenderStateMixin
     }
 
     // ---------------------------------------------------------------- capture (render thread)

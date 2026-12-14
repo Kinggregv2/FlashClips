@@ -1,9 +1,15 @@
 package dev.flashclips;
 
 import com.mojang.blaze3d.systems.RenderSystem;
+//? if >=26.3 {
 import com.mojang.renderpearl.api.buffers.GpuBuffer;
 import com.mojang.renderpearl.api.buffers.GpuBufferSlice;
 import com.mojang.renderpearl.api.textures.GpuTexture;
+//?} else {
+/*import com.mojang.blaze3d.buffers.GpuBuffer;
+import com.mojang.blaze3d.buffers.GpuBufferSlice;
+import com.mojang.blaze3d.textures.GpuTexture;
+*///?}
 import org.lwjgl.system.MemoryUtil;
 
 import java.nio.ByteBuffer;
@@ -52,7 +58,12 @@ final class FrameReader implements AutoCloseable {
 
     /** Starts copying the texture (RGBA8, width x height). Returns false if all buffers are busy. */
     boolean start(GpuTexture texture, long ms, int outW, int outH) {
-        if (texture.getFormat().blockSize() != 4) {
+        //? if >=26.2 {
+        int pixelBytes = texture.getFormat().blockSize();
+        //?} else {
+        /*int pixelBytes = texture.getFormat().pixelSize();
+        *///?}
+        if (pixelBytes != 4) {
             throw new IllegalStateException("Unsupported screen format " + texture.getFormat());
         }
         GpuBuffer buf = free.poll();
@@ -64,7 +75,12 @@ final class FrameReader implements AutoCloseable {
         }
         InFlight f = new InFlight(buf, ms, outW, outH);
         inFlight.add(f);
+        //? if >=26.4 {
+        /*RenderSystem.getDevice().createCommandEncoder().copyTextureToBuffer(texture, buf, 0, 0);
+        RenderSystem.queueFencedTask(() -> f.done = true);
+        *///?} else {
         RenderSystem.getDevice().createCommandEncoder().copyTextureToBuffer(texture, buf, 0, () -> f.done = true, 0);
+        //?}
         return true;
     }
 
@@ -75,7 +91,11 @@ final class FrameReader implements AutoCloseable {
             inFlight.poll();
             long mem = MemoryUtil.nmemAlloc(bytes);
             if (mem == 0) throw new OutOfMemoryError("screen frame");
+            //? if >=26.2 {
             try (GpuBufferSlice.MappedView view = f.buffer.map(true, false)) {
+            //?} else {
+            /*try (GpuBuffer.MappedView view = RenderSystem.getDevice().createCommandEncoder().mapBuffer(f.buffer, true, false)) {
+            *///?}
                 ByteBuffer data = view.data();
                 MemoryUtil.memCopy(MemoryUtil.memAddress(data), mem, bytes);
             } catch (Throwable t) {

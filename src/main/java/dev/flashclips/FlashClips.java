@@ -3,7 +3,11 @@ package dev.flashclips;
 import com.mojang.blaze3d.platform.InputConstants;
 import net.fabricmc.api.ClientModInitializer;
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
+//? if >=26.1 {
 import net.fabricmc.fabric.api.client.keymapping.v1.KeyMappingHelper;
+//?} else {
+/*import net.fabricmc.fabric.api.client.keybinding.v1.KeyBindingHelper;
+*///?}
 import net.fabricmc.fabric.api.client.message.v1.ClientReceiveMessageEvents;
 import net.fabricmc.fabric.api.client.networking.v1.ClientPlayConnectionEvents;
 import net.fabricmc.fabric.api.event.player.AttackEntityCallback;
@@ -39,8 +43,12 @@ public class FlashClips implements ClientModInitializer {
         CONFIG = ClipConfig.load(FabricLoader.getInstance().getConfigDir());
 
         KeyMapping.Category category = KeyMapping.Category.register(Identifier.fromNamespaceAndPath(MOD_ID, "keybinds"));
-        clipKey = KeyMappingHelper.registerKeyMapping(new KeyMapping("key.clips.clip",
-                InputConstants.Type.KEYBOARD, 296 /* F7 */, category));
+        KeyMapping mapping = new KeyMapping("key.clips.clip", InputConstants.KEY_F7, category);
+        //? if >=26.1 {
+        clipKey = KeyMappingHelper.registerKeyMapping(mapping);
+        //?} else {
+        /*clipKey = KeyBindingHelper.registerKeyBinding(mapping);
+        *///?}
 
         ClientPlayConnectionEvents.JOIN.register((handler, sender, mc) -> {
             inWorld = true;
@@ -102,8 +110,13 @@ public class FlashClips implements ClientModInitializer {
         Minecraft mc = Minecraft.getInstance();
         mc.execute(() -> {
             if (mc.player != null) {
-                mc.player.sendSystemMessage(Component.literal("[Clips] ").withStyle(ChatFormatting.GOLD)
-                        .append(text.copy().withStyle(colour)));
+                Component line = Component.literal("[Clips] ").withStyle(ChatFormatting.GOLD)
+                        .append(text.copy().withStyle(colour));
+                //? if >=26.1 {
+                mc.player.sendSystemMessage(line);
+                //?} else {
+                /*mc.player.displayClientMessage(line, false);
+                *///?}
             } else {
                 LOGGER.info(text.getString());
             }

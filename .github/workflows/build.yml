@@ -1,3 +1,9 @@
+# Builds the mod for every Minecraft version (and the montage generator) on each push and
+# pull request. Every push to main publishes a release by itself: one mod jar per Minecraft
+# version (clips-VERSION+MINECRAFT-fabric.jar), builds.json (read by the MC OS launcher to
+# install the jar for an instance's version) and montage-generator.jar. The version is
+# mod_version from gradle.properties, or, once that one is out, the newest release with its
+# last number raised (1.2.0 -> 1.2.1).
 name: build
 
 on: [push, pull_request, workflow_dispatch]
@@ -5,34 +11,48 @@ on: [push, pull_request, workflow_dispatch]
 permissions:
   contents: write
 
+concurrency:
+  group: build-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 jobs:
   build:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v5
+      - name: Pick the version
+        id: v
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          base=$(grep '^mod_version=' gradle.properties | cut -d= -f2)
+          if [[ $GITHUB_EVENT_NAME != push || $GITHUB_REF != refs/heads/main ]] || ! gh release view "v$base" >/dev/null 2>&1; then
+            version=$base
+          else
+            latest=$(gh api "repos/$GITHUB_REPOSITORY/releases?per_page=100" --jq '.[].tag_name' |
+                     grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' | sed 's/^v//' | sort -V | tail -1)
+            version=${latest%.*}.$(( ${latest##*.} + 1 ))
+          fi
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "Version: $version"
       - uses: actions/setup-java@v5
         with:
           distribution: temurin
           java-version: 25
-          cache: gradle
-      - run: ./gradlew build
+      - uses: gradle/actions/setup-gradle@v4
+      - run: ./gradlew build --no-parallel -Pmod_version="${{ steps.v.outputs.version }}"
       - name: Collect release files
         run: |
-          mkdir -p dist
-          cp $(ls build/libs/*.jar | grep -v -- '-sources\.jar$') montage-generator/build/libs/montage-generator.jar dist/
+          python3 scripts/collect_release.py "${{ steps.v.outputs.version }}" P7dR8mSH
+          cp montage-generator/build/libs/montage-generator.jar release/
       - uses: actions/upload-artifact@v6
         with:
           name: clips
-          path: dist/*.jar
-      # A push to main publishes release v<mod_version> once; bump mod_version in gradle.properties for the next one.
+          path: release/*
       - name: Publish release
         if: github.event_name == 'push' && github.ref == 'refs/heads/main'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          tag="v$(grep '^mod_version=' gradle.properties | cut -d= -f2)"
-          if gh release view "$tag" >/dev/null 2>&1; then
-            echo "Release $tag already exists; bump mod_version to publish a new one."
-          else
-            gh release create "$tag" --target "$GITHUB_SHA" --title "$tag" --generate-notes dist/*.jar
-          fi
+          gh release create "v${{ steps.v.outputs.version }}" release/* --target "$GITHUB_SHA" \
+            --title "v${{ steps.v.outputs.version }} (Minecraft 1.21.11 to 26.4)" --generate-notes

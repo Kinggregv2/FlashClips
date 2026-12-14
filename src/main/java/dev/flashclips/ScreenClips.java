@@ -3,7 +3,9 @@ package dev.flashclips;
 import com.mojang.blaze3d.pipeline.RenderTarget;
 import com.mojang.blaze3d.pipeline.TextureTarget;
 import com.mojang.blaze3d.systems.RenderSystem;
+//? if >=26.3 {
 import com.mojang.renderpearl.api.GpuFormat;
+//?}
 import net.minecraft.client.Minecraft;
 
 import java.time.LocalDateTime;
@@ -115,12 +117,24 @@ public final class ScreenClips {
         try {
             int w = main.width, h = main.height;
             if (captureTarget == null) {
+                //? if >=26.3 {
                 GpuFormat depth = main.getDepthTexture() != null ? main.getDepthTexture().getFormat() : null;
                 captureTarget = new TextureTarget("clips_capture", w, h, main.getColorTexture().getFormat(), depth);
+                //?} else if >=26.2 {
+                /*captureTarget = new TextureTarget("clips_capture", w, h, main.getDepthTexture() != null,
+                        main.getColorTexture().getFormat());
+                *///?} else {
+                /*captureTarget = new TextureTarget("clips_capture", w, h, main.getDepthTexture() != null);
+                *///?}
             } else if (captureTarget.width != w || captureTarget.height != h) {
                 captureTarget.resize(w, h);
             }
+            //? if >=26.3 {
             captureTarget.copyColorFrom(main);
+            //?} else {
+            /*RenderSystem.getDevice().createCommandEncoder().copyTextureToTexture(main.getColorTexture(),
+                    captureTarget.getColorTexture(), 0, 0, 0, 0, 0, w, h);
+            *///?}
             if (captureTarget.getDepthTexture() != null) {
                 RenderSystem.getDevice().createCommandEncoder().clearDepthTexture(captureTarget.getDepthTexture(), 1.0);
             }

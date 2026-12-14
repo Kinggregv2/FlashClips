@@ -188,7 +188,7 @@ public final class ScreenEncoder {
         }
 
         ClipConfig cfg = FlashClips.CONFIG;
-        long keepMs = (long) ((cfg.screenMaxClipSeconds + cfg.screenSecondsBefore + 3) * 1000);
+        long keepMs = (long) ((Math.max(cfg.screenMaxClipSeconds + cfg.screenSecondsBefore, cfg.screenKeySeconds) + 3) * 1000);
         while (ring.size() > 1 && ring.peekLast().pts() - ring.peekFirst().pts() > keepMs) {
             ring.pollFirst();
         }

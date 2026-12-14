@@ -36,7 +36,7 @@ public final class AudioCapture {
     private static final ArrayDeque<Chunk> chunks = new ArrayDeque<>();
     private static long keepNanos() {
         ClipConfig c = FlashClips.CONFIG;
-        double s = Math.max(15, c.screenSecondsBefore + c.screenSecondsAfter + c.screenMaxClipSeconds + 3);
+        double s = Math.max(15, Math.max(c.screenSecondsBefore + c.screenSecondsAfter + c.screenMaxClipSeconds, c.screenKeySeconds) + 3);
         return (long) (s * 1e9);
     }
 

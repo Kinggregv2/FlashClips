@@ -39,6 +39,8 @@ public class ClipConfig {
     public double screenSecondsAfter = 1.0;
     /** A pop and a kill close together are merged into one video, up to this length. */
     public double screenMaxClipSeconds = 8.0;
+    /** Seconds of video saved when you press the clip key (F7 by default, change it in Controls). */
+    public double screenKeySeconds = 15.0;
     /** Recording frame rate. */
     public int screenFps = 60;
     /** Output height in pixels (width follows the window's aspect ratio). 0 = window resolution. */

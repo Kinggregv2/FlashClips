@@ -81,12 +81,12 @@ public final class ScreenClips {
         pending.events.add(new ScreenEncoder.ClipEvent(label, now));
     }
 
-    /** Clip key: save the last (before + after) seconds right away. */
+    /** Clip key: save the last screenKeySeconds right away. */
     public static void saveNow(String label) {
         if (!isRecording()) return;
         ClipConfig cfg = FlashClips.CONFIG;
         long now = nowMs();
-        long length = (long) ((cfg.screenSecondsBefore + cfg.screenSecondsAfter) * 1000);
+        long length = (long) (Math.max(1, cfg.screenKeySeconds) * 1000);
         ScreenEncoder.requestSave(now - length, now, label, LocalDateTime.now(),
                 java.util.List.of(new ScreenEncoder.ClipEvent(label, now)));
     }

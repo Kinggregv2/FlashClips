@@ -45,6 +45,14 @@ final class ClipsConfigScreen {
                 .setSaveConsumer(v -> cfg.screenSecondsAfter = v / 10.0)
                 .build());
 
+        general.addEntry(entries.startIntSlider(Component.literal("Clip key length"),
+                        (int) Math.round(cfg.screenKeySeconds), 1, 60)
+                .setDefaultValue(15)
+                .setTextGetter(v -> Component.literal(v + " s"))
+                .setTooltip(Component.literal("How many seconds are saved when you press the clip key (F7 by default; change it in Options > Controls > Key Binds > Clips)."))
+                .setSaveConsumer(v -> cfg.screenKeySeconds = v)
+                .build());
+
         general.addEntry(entries.startBooleanToggle(Component.literal("Record game audio"), cfg.screenAudio)
                 .setDefaultValue(true)
                 .setSaveConsumer(v -> cfg.screenAudio = v)

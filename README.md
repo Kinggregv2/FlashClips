@@ -1,4 +1,4 @@
-Clips kills and totem pops
+Clips kills and totem pops, and saves the last 15 seconds when you press the clip key (F7 by default; change it in Options > Controls > Key Binds > Clips, and the length in the mod's settings).
 
 Requires Java 25, and Fabric API
 
